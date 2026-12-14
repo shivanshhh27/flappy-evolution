@@ -1,0 +1,33 @@
+{
+  "name": "flappy-evolution",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Flappy Evolution - a modern arcade flapper with a persistent Supabase brain",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm:dev -w @flappy/server\" \"npm:dev -w @flappy/web\"",
+    "build": "npm run build -w @flappy/server && npm run build -w @flappy/web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p packages/core && tsc -p apps/server --noEmit && tsc -p apps/web --noEmit",
+    "db:migrate": "npm run migrate -w @flappy/server",
+    "gen:seed": "npm run gen:seed -w @flappy/server"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "concurrently": "^10.1.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  },
+  "type": "module"
+}

@@ -1,0 +1,27 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "@flappy/server"],
+      "port": 8787,
+      "env": {
+        "LOCAL_ADMIN_EMAILS": "admin@flappy.test",
+        "CORS_ORIGINS": "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174"
+      }
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "@flappy/web"],
+      "port": 5173
+    },
+    {
+      "name": "web-5174",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "@flappy/web", "--", "--port", "5174", "--strictPort"],
+      "port": 5174
+    }
+  ]
+}
