@@ -6,6 +6,7 @@
 import Phaser from 'phaser';
 import {
   BIRD_X,
+  WORLD_WIDTH,
   GROUND_Y,
   FlightSim,
   RivalPilot,
@@ -30,6 +31,10 @@ const BIRD_SCALE = 0.5;
 const DAY_CYCLE_S = 100;
 /** CIRRUS is drawn this far behind the player (world px), where it really was on the course a moment ago. */
 const RIVAL_LAG = 72;
+/** On tall phones the view crops the world sides; keep CIRRUS and its tag this far inside the visible edge. */
+const RIVAL_EDGE_ROOM = 46;
+/** Never draw CIRRUS closer than this behind the player. */
+const RIVAL_MIN_LAG = 34;
 
 interface RivalTrace {
   scroll: number;
@@ -104,6 +109,8 @@ export class GameScene extends Phaser.Scene {
   private rivalTrail: RivalTrace[] = [];
   /** Hit effects waiting until the lagged rival reaches the spot where they happened. */
   private rivalFx: { at: number; y: number; death: boolean }[] = [];
+  private cropLeft = 0;
+  private cropCheckedAt = 0;
   private themeOverride: string | null = null;
   private mode: SceneMode = 'idle';
   private paused = false;
@@ -342,11 +349,28 @@ export class GameScene extends Phaser.Scene {
     if (changed) this.emitRival();
   }
 
-  /** The rival as it was RIVAL_LAG world px ago, interpolated between recorded steps. */
-  private laggedRival(scroll: number): RivalTrace | null {
+  /** How far behind to draw CIRRUS: RIVAL_LAG, or less when a tall phone crops the left of the world. */
+  private rivalLag(): number {
+    return Math.max(RIVAL_MIN_LAG, Math.min(RIVAL_LAG, BIRD_X - this.visibleLeft() - RIVAL_EDGE_ROOM));
+  }
+
+  /** World x of the left screen edge (0 unless a tall phone crops the world), measured from the layout twice a second. */
+  private visibleLeft(): number {
+    if (this.worldTime - this.cropCheckedAt < 500 && this.cropCheckedAt > 0) return this.cropLeft;
+    this.cropCheckedAt = Math.max(1, this.worldTime);
+    const canvas = this.game.canvas;
+    const host = canvas?.parentElement;
+    if (!canvas || !host) return (this.cropLeft = 0);
+    const c = canvas.getBoundingClientRect(), h = host.getBoundingClientRect();
+    this.cropLeft = c.width > 0 ? (Math.max(0, h.left - c.left) * WORLD_WIDTH) / c.width : 0;
+    return this.cropLeft;
+  }
+
+  /** The rival as it was lagPx world px ago, interpolated between recorded steps. */
+  private laggedRival(scroll: number, lagPx: number): RivalTrace | null {
     const t = this.rivalTrail;
     if (!t.length) return null;
-    const target = scroll - RIVAL_LAG;
+    const target = scroll - lagPx;
     if (target <= t[0]!.scroll) return t[0]!;
     for (let i = t.length - 1; i > 0; i--) {
       const a = t[i - 1]!, b = t[i]!;
@@ -819,8 +843,9 @@ export class GameScene extends Phaser.Scene {
 
     // the AI rival flies the same course a little behind you, so it never sits on your bird
     if (this.rival) {
-      const rx = BIRD_X - RIVAL_LAG;
-      const lag = this.mode === 'ready' ? null : this.laggedRival(scroll);
+      const lagPx = this.rivalLag();
+      const rx = BIRD_X - lagPx;
+      const lag = this.mode === 'ready' ? null : this.laggedRival(scroll, lagPx);
       const rs = this.rival.sim;
       const ry = lag ? lag.y : this.mode === 'ready' ? y + 30 : rs.bird.y;
       const vy = lag ? lag.vy : rs.bird.vy;
@@ -832,9 +857,11 @@ export class GameScene extends Phaser.Scene {
       else if (lag?.invuln) a = Math.floor(this.worldTime / 90) % 2 ? 0.25 : 0.82;
       else if (lag?.finished) a = Math.max(0, this.rivalBird.alpha - dt / 900);
       this.rivalBird.setAlpha(a);
-      this.rivalTag.setPosition(rx, ry + 27).setAlpha(Math.min(1, a + 0.15));
+      // keep the name tag on screen even when a tall phone crops the left edge
+      const tagX = Math.max(rx, this.visibleLeft() + this.rivalTag.width / 2 + 4);
+      this.rivalTag.setPosition(tagX, ry + 27).setAlpha(Math.min(1, a + 0.15));
       // play hit effects when the drawn rival reaches the spot
-      while (this.rivalFx.length && this.rivalFx[0]!.at <= scroll - RIVAL_LAG) {
+      while (this.rivalFx.length && this.rivalFx[0]!.at <= scroll - lagPx) {
         const fx = this.rivalFx.shift()!;
         if (!this.vis.reducedMotion) this.sparkles.explode(10, rx, fx.y);
         this.floatText(fx.death ? 'CIRRUS out!' : 'CIRRUS -1', rx + 30, fx.y - 24, '#c8b6ff');

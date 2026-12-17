@@ -1,0 +1,9 @@
+# Never upload local secrets, local data or editor settings to Vercel.
+.env
+.env.*
+!.env.example
+.data/
+.claude/
+node_modules/
+coverage/
+dist/

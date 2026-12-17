@@ -1,8 +1,9 @@
-/** CLI: `npm run db:migrate` - apply pending SQL migrations to DATABASE_URL. */
+/** CLI: `npm run db:migrate` - apply pending SQL migrations to DATABASE_URL (or a direct, unpooled URL when one is set). */
 import { createPgDb, LOCAL_AUTH_BOOTSTRAP } from './db.js';
 import { MIGRATIONS_DIR, runMigrations } from './migrate.js';
 
-const url = process.env.DATABASE_URL;
+// Schema changes go over a direct connection where the host offers one (e.g. Neon on Vercel).
+const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
 if (!url) {
   console.error('DATABASE_URL is not set. See .env.example.');
   process.exit(1);
