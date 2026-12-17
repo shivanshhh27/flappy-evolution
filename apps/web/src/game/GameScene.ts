@@ -29,20 +29,41 @@ const BIRD_ORIGIN_X = 30 / 64;
 const BIRD_ORIGIN_Y = 30 / 56;
 const BIRD_SCALE = 0.5;
 const DAY_CYCLE_S = 100;
-/** CIRRUS is drawn this far behind the player (world px), where it really was on the course a moment ago. */
-const RIVAL_LAG = 72;
+/*
+ * CIRRUS races you visibly: its distance from your bird follows the live points gap. Every
+ * coin it takes or life it loses moves it forward or back, so it pulls away, falls behind and
+ * overtakes as the race changes. It is always drawn where
+ * it really is on the course at that distance (its sim runs a little ahead of yours to allow
+ * this), while its points in the HUD and its hit effects follow the course position, so the
+ * comparison stays fair. The duel itself is still judged on the server.
+ */
+/** Frames CIRRUS's simulation runs ahead of the player's, so it can be drawn up to RIVAL_LEAD_MAX in front on the slowest course. */
+const RIVAL_AHEAD_FRAMES = 75;
+/** Closest CIRRUS is drawn to your bird (world px), ahead or behind, so the two never overlap. */
+const RIVAL_MIN_GAP = 34;
+const RIVAL_LEAD_MIN = RIVAL_MIN_GAP;
+/** Furthest ahead / behind (world px). Behind is also limited by the visible left edge. */
+const RIVAL_LEAD_MAX = 150;
+const RIVAL_LAG = 105;
+const RIVAL_MIN_LAG = RIVAL_MIN_GAP;
+/** World px of distance per point of lead: a coin (5) moves it 13 px, a life (25) 65 px. */
+const RIVAL_PX_PER_POINT = 2.6;
+/** Gentle surge back and forth while racing (world px, ms per cycle), so it never looks parked. */
+const RIVAL_SURGE = 9;
+const RIVAL_SURGE_MS = 2600;
 /** On tall phones the view crops the world sides; keep CIRRUS and its tag this far inside the visible edge. */
 const RIVAL_EDGE_ROOM = 46;
-/** Never draw CIRRUS closer than this behind the player. */
-const RIVAL_MIN_LAG = 34;
 
 interface RivalTrace {
-  scroll: number;
+  frame: number;
   y: number;
   vy: number;
   alive: boolean;
   invuln: boolean;
   finished: boolean;
+  score: number;
+  coinValue: number;
+  livesLeft: number;
 }
 
 export type SceneMode = 'idle' | 'attract' | 'ready' | 'running' | 'dying' | 'ended';
@@ -105,10 +126,16 @@ export class GameScene extends Phaser.Scene {
   private rivalBird!: Phaser.GameObjects.Sprite;
   private rivalTag!: Phaser.GameObjects.Text;
   private rivalFrames: string[] = [];
-  /** Recent rival states, oldest first, so it can be drawn RIVAL_LAG behind the player. */
+  /** Rival states by frame, oldest first: a little behind the player up to RIVAL_AHEAD_FRAMES in front. */
   private rivalTrail: RivalTrace[] = [];
-  /** Hit effects waiting until the lagged rival reaches the spot where they happened. */
+  /** Hit effects (by rival frame) waiting until the drawn rival reaches them. */
   private rivalFx: { at: number; y: number; death: boolean }[] = [];
+  /** Where CIRRUS is drawn relative to the player, world px: + ahead, - behind (eased). */
+  private rivalOffset = RIVAL_LEAD_MIN;
+  /** Which side CIRRUS is on (1 ahead, -1 behind); kept while the points are level. */
+  private rivalSide = 1;
+  /** Last rival state sent to the HUD, to send only changes. */
+  private rivalHudKey = '';
   private cropLeft = 0;
   private cropCheckedAt = 0;
   private themeOverride: string | null = null;
@@ -305,51 +332,88 @@ export class GameScene extends Phaser.Scene {
     this.rival = r;
     this.rivalTrail = [];
     this.rivalFx = [];
+    this.rivalOffset = RIVAL_LEAD_MIN;
+    this.rivalSide = 1;
+    this.rivalHudKey = '';
     this.rivalBird.setVisible(!!r).setAlpha(1);
     this.rivalTag.setVisible(!!r).setAlpha(1);
     if (r) {
       this.rivalTag.setText(`${r.sim.cfg.rival?.name ?? 'AI'} · AI`);
       this.rivalFrames = ensureBird(this, r.sim.cfg.rival?.bird ?? 'robo');
       this.rivalBird.setTexture(this.rivalFrames[1]!);
-      this.emitRival();
+      this.recordRival();
+      this.emitRival(this.rivalTrail[0]!);
+      // run CIRRUS ahead now, while the level loads, so the first frame of the race doesn't stutter
+      this.advanceRival(RIVAL_AHEAD_FRAMES);
     }
   }
 
-  private emitRival() {
-    const r = this.rival;
-    if (!r) return;
-    const s = r.sim;
-    const finished = s.endReason === 'finish';
-    this.cb.onRival?.({
-      name: s.cfg.rival?.name ?? 'AI',
+  private advanceRival(toFrame: number) {
+    const r = this.rival!;
+    while (r.running && r.sim.frame < toFrame) {
+      for (const e of r.step()) {
+        if (e.type === 'lifeLost' || e.type === 'death') this.rivalFx.push({ at: r.sim.frame, y: r.sim.bird.y, death: e.type === 'death' });
+      }
+      this.recordRival();
+    }
+  }
+
+  private recordRival() {
+    const s = this.rival!.sim;
+    this.rivalTrail.push({
+      frame: s.frame,
+      y: s.bird.y,
+      vy: s.bird.vy,
+      alive: s.alive,
+      invuln: s.invuln > 0,
+      finished: s.endReason === 'finish',
       score: s.score,
       coinValue: s.coinValue,
       livesLeft: s.livesLeft,
-      points: duelPoints({ score: s.score, coinValue: s.coinValue, completed: finished, livesLeft: s.livesLeft }),
-      alive: s.alive,
-      finished,
     });
   }
 
-  private stepRival() {
-    const r = this.rival;
-    if (!r || !r.running) return;
-    let changed = false;
-    for (const e of r.step()) {
-      if (e.type === 'score' || e.type === 'coin' || e.type === 'heart' || e.type === 'finish') changed = true;
-      if (e.type === 'lifeLost' || e.type === 'death') {
-        changed = true;
-        this.rivalFx.push({ at: this.scroll, y: r.sim.bird.y, death: e.type === 'death' });
-      }
-    }
-    const s = r.sim;
-    this.rivalTrail.push({ scroll: this.scroll, y: s.bird.y, vy: s.bird.vy, alive: s.alive, invuln: s.invuln > 0, finished: s.endReason === 'finish' });
-    // keep only what the lag can reach (plus a margin)
-    while (this.rivalTrail.length > 2 && this.rivalTrail[1]!.scroll < this.scroll - RIVAL_LAG - 40) this.rivalTrail.shift();
-    if (changed) this.emitRival();
+  private emitRival(e: RivalTrace) {
+    this.cb.onRival?.({
+      name: this.rival?.sim.cfg.rival?.name ?? 'AI',
+      score: e.score,
+      coinValue: e.coinValue,
+      livesLeft: e.livesLeft,
+      points: duelPoints({ score: e.score, coinValue: e.coinValue, completed: e.finished, livesLeft: e.livesLeft }),
+      alive: e.alive,
+      finished: e.finished,
+    });
   }
 
-  /** How far behind to draw CIRRUS: RIVAL_LAG, or less when a tall phone crops the left of the world. */
+  /** Keep CIRRUS's simulation RIVAL_AHEAD_FRAMES in front of the player's (called once per player tick). */
+  private stepRival() {
+    const r = this.rival;
+    const sim = this.sim;
+    if (!r || !sim) return;
+    this.advanceRival(sim.frame + 1 + RIVAL_AHEAD_FRAMES);
+    // keep only what can still be drawn behind the player (plus a margin)
+    while (this.rivalTrail.length > 2 && this.rivalTrail[1]!.frame < sim.frame - 90) this.rivalTrail.shift();
+  }
+
+  /** CIRRUS's recorded state at a (fractional) frame of the course. */
+  private rivalAt(frame: number): RivalTrace | null {
+    const t = this.rivalTrail;
+    if (!t.length) return null;
+    if (frame <= t[0]!.frame) return t[0]!;
+    for (let i = t.length - 1; i > 0; i--) {
+      const a = t[i - 1]!, b = t[i]!;
+      if (frame >= a.frame) {
+        if (frame >= b.frame) return b;
+        const k = (frame - a.frame) / Math.max(1e-6, b.frame - a.frame);
+        // a respawn jumps the bird; don't slide it through the pipes
+        const y = Math.abs(b.y - a.y) > 40 ? (k < 0.5 ? a.y : b.y) : a.y + (b.y - a.y) * k;
+        return { ...(k < 0.5 ? a : b), y, vy: a.vy + (b.vy - a.vy) * k };
+      }
+    }
+    return t[0]!;
+  }
+
+  /** The furthest CIRRUS may be drawn behind: RIVAL_LAG, or less when a tall phone crops the left of the world. */
   private rivalLag(): number {
     return Math.max(RIVAL_MIN_LAG, Math.min(RIVAL_LAG, BIRD_X - this.visibleLeft() - RIVAL_EDGE_ROOM));
   }
@@ -364,25 +428,6 @@ export class GameScene extends Phaser.Scene {
     const c = canvas.getBoundingClientRect(), h = host.getBoundingClientRect();
     this.cropLeft = c.width > 0 ? (Math.max(0, h.left - c.left) * WORLD_WIDTH) / c.width : 0;
     return this.cropLeft;
-  }
-
-  /** The rival as it was lagPx world px ago, interpolated between recorded steps. */
-  private laggedRival(scroll: number, lagPx: number): RivalTrace | null {
-    const t = this.rivalTrail;
-    if (!t.length) return null;
-    const target = scroll - lagPx;
-    if (target <= t[0]!.scroll) return t[0]!;
-    for (let i = t.length - 1; i > 0; i--) {
-      const a = t[i - 1]!, b = t[i]!;
-      if (target >= a.scroll) {
-        if (target >= b.scroll) return b;
-        const k = (target - a.scroll) / Math.max(1e-6, b.scroll - a.scroll);
-        // a respawn jumps the bird; don't slide it through the pipes
-        const y = Math.abs(b.y - a.y) > 40 ? (k < 0.5 ? a.y : b.y) : a.y + (b.y - a.y) * k;
-        return { ...b, y, vy: a.vy + (b.vy - a.vy) * k };
-      }
-    }
-    return t[0]!;
   }
 
   // ---------------------------------------------------------------- internals
@@ -841,27 +886,49 @@ export class GameScene extends Phaser.Scene {
     if (this.mode === 'running' && sim.invuln > 0) this.bird.setAlpha(Math.floor(this.worldTime / 90) % 2 ? 0.35 : 1);
     else if (this.mode === 'running' || this.mode === 'ready') this.bird.setAlpha(1);
 
-    // the AI rival flies the same course a little behind you, so it never sits on your bird
+    // the AI rival races you: drawn ahead while it leads on points, behind while you lead
     if (this.rival) {
-      const lagPx = this.rivalLag();
-      const rx = BIRD_X - lagPx;
-      const lag = this.mode === 'ready' ? null : this.laggedRival(scroll, lagPx);
-      const rs = this.rival.sim;
-      const ry = lag ? lag.y : this.mode === 'ready' ? y + 30 : rs.bird.y;
-      const vy = lag ? lag.vy : rs.bird.vy;
+      const racing = this.mode !== 'ready';
+      // HUD: CIRRUS at the same point of the course as you
+      const hud = this.rivalAt(sim.frame);
+      if (hud) {
+        const key = `${hud.score}|${hud.coinValue}|${hud.livesLeft}|${hud.alive}|${hud.finished}`;
+        if (key !== this.rivalHudKey) {
+          this.rivalHudKey = key;
+          this.emitRival(hud);
+        }
+        // standing: pipes, coins and lives left, both sides counted the same way
+        const lead = hud.score * 10 + hud.coinValue * 5 + hud.livesLeft * 25 - (sim.score * 10 + sim.coinValue * 5 + sim.livesLeft * 25);
+        if (lead > 0) this.rivalSide = 1;
+        else if (lead < 0) this.rivalSide = -1;
+        const dist = RIVAL_MIN_GAP + Math.abs(lead) * RIVAL_PX_PER_POINT;
+        const surge = racing && !this.vis.reducedMotion ? RIVAL_SURGE * Math.sin((this.worldTime / RIVAL_SURGE_MS) * Math.PI * 2) : 0;
+        const target =
+          this.rivalSide > 0
+            ? Math.min(RIVAL_LEAD_MAX, dist + surge)
+            : -Math.min(this.rivalLag(), dist - surge);
+        if (!this.paused) this.rivalOffset += (target - this.rivalOffset) * Math.min(1, dt / 650);
+      }
+      const rx = BIRD_X + this.rivalOffset;
+      // draw CIRRUS where it really is on the course at that distance from you
+      const playerFrame = this.mode === 'running' ? sim.frame - 1 + alpha : sim.frame;
+      const drawnFrame = playerFrame + this.rivalOffset / Math.max(0.5, sim.speed);
+      const at = racing ? this.rivalAt(drawnFrame) : null;
+      const ry = at ? at.y : y + 30;
+      const vy = at ? at.vy : 0;
       this.rivalBird.setPosition(rx, ry);
       this.rivalBird.setAngle(vy < 0 ? -20 : Math.min(70, -20 + vy * 8));
       this.rivalBird.setTexture(this.rivalFrames[vy < -1 ? Math.floor(this.worldTime / 80) % 3 : 1]!);
-      let a = 0.82;
-      if (lag && !lag.alive) a = Math.max(0, this.rivalBird.alpha - dt / 700);
-      else if (lag?.invuln) a = Math.floor(this.worldTime / 90) % 2 ? 0.25 : 0.82;
-      else if (lag?.finished) a = Math.max(0, this.rivalBird.alpha - dt / 900);
+      let a = 0.9;
+      if (at && !at.alive) a = Math.max(0, this.rivalBird.alpha - dt / 700);
+      else if (at?.invuln) a = Math.floor(this.worldTime / 90) % 2 ? 0.25 : 0.9;
+      else if (at?.finished) a = Math.max(0, this.rivalBird.alpha - dt / 900);
       this.rivalBird.setAlpha(a);
       // keep the name tag on screen even when a tall phone crops the left edge
       const tagX = Math.max(rx, this.visibleLeft() + this.rivalTag.width / 2 + 4);
       this.rivalTag.setPosition(tagX, ry + 27).setAlpha(Math.min(1, a + 0.15));
       // play hit effects when the drawn rival reaches the spot
-      while (this.rivalFx.length && this.rivalFx[0]!.at <= scroll - lagPx) {
+      while (racing && this.rivalFx.length && this.rivalFx[0]!.at <= drawnFrame) {
         const fx = this.rivalFx.shift()!;
         if (!this.vis.reducedMotion) this.sparkles.explode(10, rx, fx.y);
         this.floatText(fx.death ? 'CIRRUS out!' : 'CIRRUS -1', rx + 30, fx.y - 24, '#c8b6ff');

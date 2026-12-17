@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ADAPT_DOWN,
+  ADAPT_RANGE,
   BIRD_X,
   FlightSim,
   LEVELS,
@@ -100,13 +102,23 @@ describe('story levels', () => {
   });
 
   it('the adaptive rival stays inside each level\'s band, so later levels stay harder', () => {
-    for (let i = 1; i < LEVELS.length; i++) {
-      const weakerOnHarder = rivalSkillFor(LEVELS[i]!, 0);
-      const strongerOnEasier = rivalSkillFor(LEVELS[i - 1]!, 100);
-      expect(Math.abs(weakerOnHarder - LEVELS[i]!.rivalSkill)).toBeLessThanOrEqual(0.12 + 1e-9);
-      expect(Math.abs(strongerOnEasier - LEVELS[i - 1]!.rivalSkill)).toBeLessThanOrEqual(0.12 + 1e-9);
+    for (let i = 0; i < LEVELS.length; i++) {
+      const base = LEVELS[i]!.rivalSkill;
+      // it sharpens for strong players by up to ADAPT_RANGE ...
+      expect(rivalSkillFor(LEVELS[i]!, 100) - base).toBeLessThanOrEqual(ADAPT_RANGE + 1e-9);
+      // ... but barely eases off for weak ones, so every race stays a challenge
+      expect(base - rivalSkillFor(LEVELS[i]!, 0)).toBeLessThanOrEqual(ADAPT_DOWN + 1e-9);
+      if (i > 0) expect(rivalSkillFor(LEVELS[i]!, 0)).toBeGreaterThan(LEVELS[i - 1]!.rivalSkill);
     }
+    expect(ADAPT_DOWN).toBeLessThan(ADAPT_RANGE);
     expect(rivalSkillFor(LEVELS[2]!, 90)).toBeGreaterThan(rivalSkillFor(LEVELS[2]!, 10));
+  });
+
+  it('CIRRUS is a real challenge from level 1: at standard strength it finishes most races', () => {
+    let finished = 0;
+    const seeds = [11, 22, 33, 44, 55, 66];
+    for (const seed of seeds) if (simulateRival(levelConfig(1), seed).completed) finished++;
+    expect(finished).toBeGreaterThanOrEqual(5);
   });
 
   it('stars: finish, beat the rival, flawless', () => {

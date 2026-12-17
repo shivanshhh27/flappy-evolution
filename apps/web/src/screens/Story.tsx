@@ -100,12 +100,13 @@ export function HowToPlay() {
           </h3>
           <ul>
             <li>
-              <strong>CIRRUS, the AI rival</strong> flies the same course as you, just behind you. It looks ahead and plans its flaps by
-              simulating the real game physics, aiming for a spot in each gap. Each level, CIRRUS thinks further ahead and makes fewer mistakes.
+              <strong>CIRRUS, the AI rival</strong> races you on the same course. While it leads on points it flies ahead of you, and you have to overtake it. It
+              looks ahead and plans its flaps by simulating the real game physics. It is a strong flier from level 1, and each level it thinks
+              further ahead and makes fewer mistakes.
             </li>
             <li>
               <strong>It adapts to you.</strong> The AI Game Brain measures your skill from your runs (accuracy, survival, where you crash) and
-              tunes CIRRUS up or down a little for you, while each level stays harder than the last.
+              sharpens CIRRUS when you fly well. It only eases off a tiny bit when you struggle, so every race is a fight.
             </li>
             <li>
               <strong>Adaptive mode</strong> changes the gaps, speed and spacing to your skill, and the <strong>AI coach</strong> gives you a tip

@@ -103,7 +103,7 @@ export async function startRun(
       explanation = [
         skill === null
           ? `CIRRUS flies at this level's standard strength until the AI Game Brain has seen a few of your runs.`
-          : `CIRRUS adapted to your skill (${skill}/100): strength ${Math.round(config.rival!.skill * 100)}% (level standard ${Math.round(def.rivalSkill * 100)}%, never more than 12 points either way).`,
+          : `CIRRUS adapted to your skill (${skill}/100): strength ${Math.round(config.rival!.skill * 100)}% (level standard ${Math.round(def.rivalSkill * 100)}%, up to 12 points sharper, at most 4 points easier).`,
         describeRival(config.rival!.skill),
       ];
     } else {

@@ -21,24 +21,26 @@ export interface LevelDef {
   story: string;
   /** pipes to the finish line */
   goal: number;
-  /** base skill of CIRRUS on this level (0..1); adapts to the player by at most ±ADAPT_RANGE */
+  /** base skill of CIRRUS on this level (0..1); adapts to the player by -ADAPT_DOWN..+ADAPT_RANGE */
   rivalSkill: number;
   /** what makes this level harder - shown to the player */
   twist: string;
   tune: Partial<ModeConfig>;
 }
 
-/** How far CIRRUS may adapt to the player on any level (keeps each level harder than the last). */
+/** How far CIRRUS may sharpen for a strong player on any level. */
 export const ADAPT_RANGE = 0.12;
+/** How far CIRRUS may ease off for a struggling player: little, so every race stays a challenge. */
+export const ADAPT_DOWN = 0.04;
 
 export const LEVELS: LevelDef[] = [
   {
     level: 1,
     name: 'Meadow Takeoff',
     theme: 'meadow',
-    story: 'The race begins in the sunny meadow. CIRRUS is warming up - show it what you can do.',
+    story: 'The race begins in the sunny meadow. CIRRUS is already fast - catch it and pass it.',
     goal: 10,
-    rivalSkill: 0.15,
+    rivalSkill: 0.55,
     twist: 'Wide gaps and a gentle pace.',
     tune: { pipeSpeed: 2.7, gapSize: 200, pipeSpacing: 290, maxGapDelta: 150, coins: { gapChance: 0.4, arcChance: 0.2, gemChance: 0.03 }, hearts: 0 },
   },
@@ -48,7 +50,7 @@ export const LEVELS: LevelDef[] = [
     theme: 'canyon',
     story: 'Through the glowing canyon. The gaps tighten and CIRRUS starts to plan ahead.',
     goal: 14,
-    rivalSkill: 0.3,
+    rivalSkill: 0.65,
     twist: 'Tighter gaps, bigger height changes. Hearts appear.',
     tune: { pipeSpeed: 2.85, gapSize: 190, pipeSpacing: 280, maxGapDelta: 180, coins: { gapChance: 0.45, arcChance: 0.25, gemChance: 0.04 }, hearts: 0.05 },
   },
@@ -58,7 +60,7 @@ export const LEVELS: LevelDef[] = [
     theme: 'reef',
     story: 'Under the lagoon the towers sway with the current. Some gaps move!',
     goal: 18,
-    rivalSkill: 0.45,
+    rivalSkill: 0.74,
     twist: 'Moving gaps.',
     tune: {
       pipeSpeed: 2.95,
@@ -76,7 +78,7 @@ export const LEVELS: LevelDef[] = [
     theme: 'frost',
     story: 'The icy peaks speed you up the further you fly. CIRRUS has learned your tricks.',
     goal: 22,
-    rivalSkill: 0.6,
+    rivalSkill: 0.82,
     twist: 'The course speeds up as you go.',
     tune: {
       pipeSpeed: 3.05,
@@ -96,7 +98,7 @@ export const LEVELS: LevelDef[] = [
     theme: 'neon',
     story: 'Night falls over the city. Laser wires stretch across the sky - touch the ceiling and you lose a life.',
     goal: 26,
-    rivalSkill: 0.75,
+    rivalSkill: 0.9,
     twist: 'Deadly ceiling, faster speed-up.',
     tune: {
       pipeSpeed: 3.15,
@@ -117,7 +119,7 @@ export const LEVELS: LevelDef[] = [
     theme: 'volcano',
     story: 'The final race over Ember Isle. CIRRUS flies at full power. Win here and the Sky Crown is yours.',
     goal: 30,
-    rivalSkill: 0.88,
+    rivalSkill: 0.96,
     twist: 'Shrinking gaps, fastest speed, everything at once.',
     tune: {
       pipeSpeed: 3.25,
@@ -143,14 +145,14 @@ export function levelDef(level: number): LevelDef | null {
 }
 
 /**
- * CIRRUS adapts to the player: a strong player meets a sharper rival, a struggling
- * one a slightly kinder rival - but never outside ±ADAPT_RANGE of the level's base,
- * so every level stays harder than the one before.
+ * CIRRUS adapts to the player: a strong player meets a sharper rival (up to +ADAPT_RANGE),
+ * a struggling one a barely kinder one (at most -ADAPT_DOWN), so every race stays a
+ * challenge and every level stays harder than the one before.
  * @param playerSkill 0..100 from the AI Game Brain, or null for a new player.
  */
 export function rivalSkillFor(level: LevelDef, playerSkill: number | null): number {
   if (playerSkill === null) return level.rivalSkill;
-  const nudge = clamp((playerSkill / 100 - level.rivalSkill) * 0.4, -ADAPT_RANGE, ADAPT_RANGE);
+  const nudge = clamp((playerSkill / 100 - level.rivalSkill) * 0.5, -ADAPT_DOWN, ADAPT_RANGE);
   return round3(clamp(level.rivalSkill + nudge, 0.05, 0.97));
 }
 
@@ -166,12 +168,12 @@ export function levelConfig(level: number, playerSkill: number | null = null): M
 }
 
 /** Versus mode: CIRRUS matched to the player, nudged by the chosen difficulty. */
-export const VERSUS_DIFFICULTIES = { easy: -0.25, matched: 0, hard: 0.2 } as const;
+export const VERSUS_DIFFICULTIES = { easy: -0.15, matched: 0, hard: 0.12 } as const;
 export type VersusDifficulty = keyof typeof VERSUS_DIFFICULTIES;
 
 export function versusRivalSkill(playerSkill: number | null, difficulty: VersusDifficulty): number {
-  const base = playerSkill === null ? 0.35 : clamp(0.15 + (playerSkill / 100) * 0.75, 0.15, 0.9);
-  return round3(clamp(base + VERSUS_DIFFICULTIES[difficulty], 0.05, 0.97));
+  const base = playerSkill === null ? 0.6 : clamp(0.45 + (playerSkill / 100) * 0.5, 0.45, 0.95);
+  return round3(clamp(base + VERSUS_DIFFICULTIES[difficulty], 0.3, 0.97));
 }
 
 export interface LevelOutcome {
