@@ -39,18 +39,28 @@ const DAY_CYCLE_S = 100;
  */
 /** Frames CIRRUS's simulation runs ahead of the player's, so it can be drawn up to RIVAL_LEAD_MAX in front on the slowest course. */
 const RIVAL_AHEAD_FRAMES = 75;
-/** Closest CIRRUS is drawn to your bird (world px), ahead or behind, so the two never overlap. */
+/** Closest CIRRUS rests beside your bird (world px), ahead or behind; it only passes closer while overtaking. */
 const RIVAL_MIN_GAP = 34;
 const RIVAL_LEAD_MIN = RIVAL_MIN_GAP;
 /** Furthest ahead / behind (world px). Behind is also limited by the visible left edge. */
 const RIVAL_LEAD_MAX = 150;
 const RIVAL_LAG = 105;
 const RIVAL_MIN_LAG = RIVAL_MIN_GAP;
-/** World px of distance per point of lead: a coin (5) moves it 13 px, a life (25) 65 px. */
-const RIVAL_PX_PER_POINT = 2.6;
-/** Gentle surge back and forth while racing (world px, ms per cycle), so it never looks parked. */
-const RIVAL_SURGE = 9;
-const RIVAL_SURGE_MS = 2600;
+/** World px the points lead pulls CIRRUS forward or back: a coin (5) 12 px, a pipe (10) 24 px, a life (25) 60 px. */
+const RIVAL_PX_PER_POINT = 2.4;
+/** Most the points lead alone can pull it (world px); the surge rides on top. */
+const RIVAL_LEAD_PULL = 100;
+/**
+ * The race surge: CIRRUS pushes ahead and falls back on two overlapping waves (world px, ms per cycle).
+ * When the points are close it overtakes you and you overtake it; a lead of a life or more keeps it
+ * on its own side of you.
+ */
+const RIVAL_SURGE = 48;
+const RIVAL_SURGE_MS = 5600;
+const RIVAL_SURGE2 = 20;
+const RIVAL_SURGE2_MS = 2300;
+/** How far past you the surge must carry CIRRUS before it switches sides, so it never flickers. */
+const RIVAL_SWAP_HYSTERESIS = 6;
 /** On tall phones the view crops the world sides; keep CIRRUS and its tag this far inside the visible edge. */
 const RIVAL_EDGE_ROOM = 46;
 
@@ -899,14 +909,18 @@ export class GameScene extends Phaser.Scene {
         }
         // standing: pipes, coins and lives left, both sides counted the same way
         const lead = hud.score * 10 + hud.coinValue * 5 + hud.livesLeft * 25 - (sim.score * 10 + sim.coinValue * 5 + sim.livesLeft * 25);
-        if (lead > 0) this.rivalSide = 1;
-        else if (lead < 0) this.rivalSide = -1;
-        const dist = RIVAL_MIN_GAP + Math.abs(lead) * RIVAL_PX_PER_POINT;
-        const surge = racing && !this.vis.reducedMotion ? RIVAL_SURGE * Math.sin((this.worldTime / RIVAL_SURGE_MS) * Math.PI * 2) : 0;
-        const target =
-          this.rivalSide > 0
-            ? Math.min(RIVAL_LEAD_MAX, dist + surge)
-            : -Math.min(this.rivalLag(), dist - surge);
+        const pull = Math.max(-RIVAL_LEAD_PULL, Math.min(RIVAL_LEAD_PULL, lead * RIVAL_PX_PER_POINT));
+        const t = this.worldTime;
+        const surge =
+          racing && !this.vis.reducedMotion
+            ? RIVAL_SURGE * Math.sin((t / RIVAL_SURGE_MS) * Math.PI * 2) + RIVAL_SURGE2 * Math.sin((t / RIVAL_SURGE2_MS) * Math.PI * 2 + 1.3)
+            : 0;
+        // where the race puts it: + ahead of you, - behind; it overtakes when this crosses zero
+        const pos = pull + surge;
+        if (this.rivalSide > 0 && pos < -RIVAL_SWAP_HYSTERESIS) this.rivalSide = -1;
+        else if (this.rivalSide < 0 && pos > RIVAL_SWAP_HYSTERESIS) this.rivalSide = 1;
+        const dist = Math.max(RIVAL_MIN_GAP, Math.abs(pos));
+        const target = this.rivalSide > 0 ? Math.min(RIVAL_LEAD_MAX, dist) : -Math.min(this.rivalLag(), dist);
         if (!this.paused) this.rivalOffset += (target - this.rivalOffset) * Math.min(1, dt / 650);
       }
       const rx = BIRD_X + this.rivalOffset;

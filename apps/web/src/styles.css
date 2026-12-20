@@ -155,9 +155,8 @@ select {
   inset: 0;
   overflow: hidden;
   z-index: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  /* Phaser centers the canvas itself (autoCenter: CENTER_BOTH sets its margins); centering it
+     here as well doubled the offset and pushed the game off to the right on wide windows. */
   background: radial-gradient(900px 700px at 50% 40%, #2d2478, #0f0b2a);
   touch-action: none;
   user-select: none;
